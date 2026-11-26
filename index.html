@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Repasse de Tickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎫</text></svg>">
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root { --bg:#0a0f24; --panel:#111936; --panel2:#0d1430; --line:#222c52; --brand:#4748df; --brand-h:#393acf; }
+  body { background:var(--bg); font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  input, select, textarea { color-scheme: dark; }
+  .field { width:100%; padding:.5rem .65rem; background:var(--panel2); border:1px solid var(--line); border-radius:.5rem; font-size:.8rem; color:#e2e8f0; outline:none; }
+  .field:focus { border-color:var(--brand); box-shadow:0 0 0 2px rgba(71,72,223,.35); }
+  .field::placeholder { color:#5b6690; }
+  .th, .tr { display:grid; gap:.6rem; align-items:center; grid-template-columns: 22px 1fr 1.25fr 40px 135px 135px 150px 1.3fr 28px; }
+  .th { padding:.55rem .75rem; font-size:.7rem; font-weight:600; color:#8f9bc7; background:rgba(255,255,255,.03); border-radius:.5rem; }
+  .tr { padding:.5rem .75rem; border-radius:.5rem; border:1px solid transparent; transition:.15s; }
+  .tr + .tr { margin-top:.35rem; }
+  .tr.row-dev { background:rgba(245,158,11,.12); border-color:rgba(245,158,11,.45); }
+  .tr.row-ok  { background:rgba(16,185,129,.10); border-color:rgba(16,185,129,.45); opacity:.75; }
+  .lbl { display:none; font-size:.65rem; color:#8f9bc7; font-weight:600; margin-bottom:.15rem; }
+  @media (max-width: 1023px) {
+    .th { display:none; }
+    .tr { grid-template-columns: 1fr 1fr; background:var(--panel2); border-color:var(--line); }
+    .tr > * { min-width:0; }
+    .lbl { display:block; }
+    .tr .full { grid-column: 1 / -1; }
+  }
+  .field:disabled { opacity:.85; cursor:default; }
+  select.field:disabled { appearance:none; }
+</style>
+</head>
+<body class="text-slate-100 min-h-screen">
+
+<!-- TOPO -->
+<div class="border-b border-[#222c52] bg-[#0d1430]">
+  <div class="max-w-[1400px] mx-auto px-6 py-3 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2 font-bold text-lg"><span class="text-[#6c6dff]">◆</span> Vidya <span class="font-light text-[#8f9bc7]">Code</span> <span class="text-xs font-medium text-[#8f9bc7] ml-3 pl-3 border-l border-[#222c52]">Suporte</span></div>
+    <div class="flex items-center gap-4">
+      <div id="hoje" class="text-sm text-[#8f9bc7] hidden sm:block"></div>
+      <button id="btn-login" onclick="abrirLogin()" class="text-xs font-semibold text-[#8f9bc7] hover:text-white border border-[#222c52] rounded-lg px-3 py-1.5 transition">🔒 Admin</button>
+      <button id="btn-sair" onclick="sair()" class="hidden text-xs font-semibold text-emerald-400 hover:text-white border border-emerald-500/40 rounded-lg px-3 py-1.5 transition">✓ Admin · Sair</button>
+    </div>
+  </div>
+</div>
+
+<main class="max-w-[1400px] mx-auto px-6 py-6 grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6 items-start">
+
+  <!-- COLUNA PRINCIPAL -->
+  <section class="min-w-0">
+    <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-white">🎫 Repasse de Tickets</h1>
+        <p class="text-sm text-[#8f9bc7]">Organize, acompanhe e repasse os tickets da sua equipe de suporte.</p>
+      </div>
+      <div class="flex gap-2 self-start sm:self-auto">
+        <button onclick="abrirReuniao()" class="admin-only hidden px-3.5 py-2 rounded-lg bg-[#4748df] hover:bg-[#393acf] text-white text-xs font-semibold transition items-center gap-1.5"><span>🎯</span> Modo reunião</button>
+        <button onclick="limparTudo()" class="admin-only hidden px-3.5 py-2 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold transition items-center gap-1.5"><span>🗑️</span> Limpar tudo</button>
+      </div>
+    </div>
+
+    <!-- BANNER DE PRAZO / STATUS -->
+    <div id="prazo-banner" class="mb-5 rounded-xl border border-[#222c52] bg-[#111936] px-4 py-3 text-sm text-[#b9c1e3]">Carregando…</div>
+    <div id="erro-banner" class="hidden mb-5 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"></div>
+
+    <div id="analistas-grid" class="flex flex-col gap-5"></div>
+
+    <div class="mt-5 flex flex-wrap gap-x-6 gap-y-1 items-center px-4 py-2.5 rounded-lg border border-[#222c52] bg-[#0d1430] text-xs">
+      <span class="text-[#8f9bc7]">Total de tickets no repasse: <b id="total-geral" class="text-[#7c7dff] text-sm">0</b></span>
+      <span class="text-amber-400">Tickets com alinhamento com dev: <b id="total-dev" class="text-sm">0</b></span>
+      <span id="status-save" class="ml-auto text-[#5b6690]"></span>
+    </div>
+  </section>
+
+  <!-- COLUNA LATERAL -->
+  <aside class="space-y-5 xl:sticky xl:top-6">
+
+    <div class="admin-only hidden rounded-xl border border-[#3a3bb0] bg-[#111936] p-5">
+      <h2 class="font-bold text-white flex items-center gap-2"><span class="text-[#7c7dff]">⏰</span> Prazo para adicionar tickets</h2>
+      <p class="text-xs text-[#8f9bc7] mt-2 mb-3">Depois desta data e hora ninguém (além de você) consegue adicionar tickets. O bloqueio é feito pelo servidor.</p>
+      <input id="prazo-input" type="datetime-local" class="field">
+      <button onclick="salvarPrazo()" class="mt-3 w-full bg-[#4748df] hover:bg-[#393acf] text-white text-sm font-semibold py-2.5 rounded-lg transition">Salvar prazo</button>
+      <button onclick="encerrarAgora()" class="mt-2 w-full border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-xs font-semibold py-2 rounded-lg transition">Encerrar agora</button>
+    </div>
+
+    <div class="rounded-xl border border-[#222c52] bg-[#111936] p-5">
+      <h2 class="font-bold text-white flex items-center gap-2"><span class="text-[#7c7dff]">📅</span> Cobrança de datas com programadores</h2>
+      <p class="text-xs text-[#8f9bc7] mt-2 mb-4">Selecione o dev para ver a mensagem com todos os tickets que precisam de alinhamento.</p>
+      <label class="text-xs font-semibold text-slate-200">Programador</label>
+      <select id="dev-select" class="field mt-1.5 mb-3" onchange="atualizarPainelDev()"></select>
+      <textarea id="dev-preview" rows="9" readonly class="field font-mono text-[11px] leading-relaxed" placeholder="Selecione um dev para gerar a mensagem..."></textarea>
+      <button onclick="copiarMensagemDev()" class="mt-3 w-full bg-[#4748df] hover:bg-[#393acf] text-white text-sm font-semibold py-2.5 rounded-lg transition">Copiar mensagem</button>
+      <span id="dev-feedback" class="hidden mt-2 block text-center text-xs text-emerald-400 font-medium">Copiado com sucesso!</span>
+    </div>
+
+    <div class="rounded-xl border border-[#222c52] bg-[#111936] p-5">
+      <h2 class="font-bold text-white flex items-center gap-2"><span class="text-[#7c7dff]">📝</span> Observação geral</h2>
+      <p class="text-xs text-[#8f9bc7] mt-2 mb-3">Anotações pessoais, salvas só neste navegador. Não entram em nenhuma mensagem e ninguém mais vê.</p>
+      <textarea id="obs-geral" rows="7" class="field text-xs leading-relaxed" placeholder="Escreva suas observações aqui..." oninput="salvarObsGeral()"></textarea>
+    </div>
+
+    <div class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-[#b9c1e3]">
+      <b class="text-amber-300 block mb-1">💡 Dica</b>
+      Tickets com “Falar com Dev” ficam em amarelo. Ao marcar o check, ficam em verde (já alinhado) e saem da mensagem do dev.
+    </div>
+  </aside>
+</main>
+
+<!-- LOGIN ADMIN -->
+<div id="login-modal" class="hidden fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4">
+  <div class="w-full max-w-sm rounded-xl border border-[#222c52] bg-[#111936] p-6 space-y-3">
+    <h2 class="font-bold text-white text-lg">🔒 Entrar como admin</h2>
+    <input id="login-email" type="email" placeholder="E-mail" autocomplete="username" class="field !py-2.5">
+    <input id="login-senha" type="password" placeholder="Senha" autocomplete="current-password" class="field !py-2.5" onkeydown="if(event.key==='Enter')entrar()">
+    <div id="login-erro" class="hidden text-xs text-red-400"></div>
+    <div class="flex gap-2 pt-1">
+      <button onclick="entrar()" class="flex-1 bg-[#4748df] hover:bg-[#393acf] text-white text-sm font-semibold py-2.5 rounded-lg transition">Entrar</button>
+      <button onclick="fecharLogin()" class="px-4 border border-[#222c52] text-[#8f9bc7] hover:text-white text-sm font-semibold rounded-lg">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODO REUNIÃO -->
+<div id="reuniao" class="hidden fixed inset-0 z-50 bg-[#0a0f24] overflow-y-auto">
+  <div class="max-w-3xl mx-auto px-6 py-6">
+    <div class="flex items-center justify-between mb-5">
+      <div class="flex items-center gap-3">
+        <span id="rm-avatar" class="w-10 h-10 rounded-full bg-gradient-to-br from-[#4748df] to-[#8b3dff] flex items-center justify-center text-sm font-bold"></span>
+        <div><div id="rm-analista" class="font-bold text-white text-lg leading-tight"></div><div id="rm-pos" class="text-xs text-[#8f9bc7]"></div></div>
+      </div>
+      <button onclick="fecharReuniao()" class="px-3 py-2 rounded-lg border border-[#222c52] text-[#8f9bc7] hover:text-white text-xs font-semibold">Fechar (Esc)</button>
+    </div>
+    <div class="h-1.5 rounded-full bg-[#111936] mb-5 overflow-hidden"><div id="rm-bar" class="h-full bg-[#4748df] transition-all" style="width:0"></div></div>
+
+    <div id="rm-aviso" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-10 text-center space-y-3">
+      <div class="text-xs text-amber-300 font-semibold uppercase tracking-wider">Troca de analista</div>
+      <div id="rm-aviso-avatar" class="mx-auto w-16 h-16 rounded-full bg-gradient-to-br from-[#4748df] to-[#8b3dff] flex items-center justify-center text-xl font-bold"></div>
+      <div id="rm-aviso-nome" class="text-3xl font-bold text-white"></div>
+      <div id="rm-aviso-info" class="text-sm text-[#b9c1e3]"></div>
+      <div id="rm-aviso-ant" class="text-xs text-[#8f9bc7]"></div>
+      <button onclick="rmContinuar()" class="mt-2 bg-[#4748df] hover:bg-[#393acf] text-white font-semibold text-sm px-6 py-2.5 rounded-lg transition">Começar →</button>
+    </div>
+
+    <div id="rm-card" class="rounded-xl border border-[#222c52] bg-[#111936] p-6 space-y-5">
+      <div>
+        <span class="text-xs text-[#8f9bc7] font-semibold">Empresa</span>
+        <input id="rm-empresa" type="text" class="field !text-xl !font-bold !py-2.5 mt-1" oninput="rmSet('.input-empresa', this.value)">
+      </div>
+      <div class="flex items-center gap-3">
+        <div id="rm-link" class="flex-1 min-w-0 truncate text-sm text-[#8f90ff]"></div>
+        <button onclick="rmAbrir()" class="shrink-0 bg-[#4748df] hover:bg-[#393acf] text-white font-semibold text-sm px-5 py-2.5 rounded-lg transition">Abrir ticket ↗</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div><span class="text-xs text-[#8f9bc7] font-semibold">Data Jira</span><input id="rm-jira" type="date" class="field mt-1" onchange="rmJira(this.value)"></div>
+        <div><span class="text-xs text-[#8f9bc7] font-semibold">Data Movidesk</span><input id="rm-mov" type="date" class="field mt-1" onchange="rmSet('.input-movidesk', this.value)"></div>
+        <div><span class="text-xs text-emerald-400 font-semibold">Data combinada (CTO)</span><input id="rm-comb" type="date" class="field mt-1 !border-emerald-500/50" onchange="rmSet('.input-combinada', this.value)"></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div><span class="text-xs text-amber-400 font-semibold">Falar com Dev</span><select id="rm-dev" class="field mt-1" onchange="rmDev(this.value)"></select></div>
+        <label class="flex items-end gap-2 pb-2 cursor-pointer text-sm text-slate-200"><input id="rm-ok" type="checkbox" class="w-5 h-5 accent-emerald-500" onchange="rmOk(this.checked)"> Já analisado / alinhado</label>
+      </div>
+      <div><span class="text-xs text-[#8f9bc7] font-semibold">Observações</span><input id="rm-obs" type="text" class="field mt-1" oninput="rmSet('.input-obs', this.value)"></div>
+    </div>
+
+    <div class="flex items-center justify-between mt-5">
+      <button onclick="rmNav(-1)" class="px-5 py-2.5 rounded-lg border border-[#3a3bb0] text-[#8f90ff] hover:bg-[#4748df]/20 text-sm font-semibold">← Anterior</button>
+      <span class="text-xs text-[#5b6690]">Use as setas ← → do teclado (fora dos campos)</span>
+      <button id="rm-next" onclick="rmNav(1)" class="px-5 py-2.5 rounded-lg bg-[#4748df] hover:bg-[#393acf] text-white text-sm font-semibold">Próximo →</button>
+    </div>
+  </div>
+</div>
+
+
+<script>
+/* =====================================================================
+   CONFIGURAÇÃO — preencha com os dados do SEU projeto Firebase
+   (Firebase Console > Configurações do projeto > Seus apps > Web)
+   Essas chaves são públicas por natureza; quem protege os dados são as
+   regras do Firestore (arquivo firestore.rules).
+   ===================================================================== */
+const firebaseConfig = {
+  apiKey: "AIzaSyB18oBjffSJDVS3T2mmoF24ELqySRlsJLs",
+  authDomain: "repassetickets.firebaseapp.com",
+  projectId: "repassetickets",
+  appId: "1:881783534829:web:c4d7fe508d20feed3bc8e4"
+};
+// UID do usuário admin (Firebase Console > Authentication > Usuários)
+const ADMIN_UID = "4rWPtx442KYXCvlRq1oXXyX8pXa2";
+
+const FB_VER = "10.12.2";
+const configurado = !String(firebaseConfig.apiKey).startsWith("COLE");
+
+/* ---------- DADOS FIXOS ---------- */
+const analistas = ["ALINE", "ARTHUR", "CASSIA", "JOVANE", "WESLLEY"];
+const programadores = ["BRUNA", "DENIS", "FRANCISCO", "LUCAS DOMINGUES", "LUIS", "MATHEUS PEGORARI", "MICHEL"];
+
+/* ---------- ESTADO ---------- */
+let db = null, auth = null, FS = null, AU = null;
+let isAdmin = false;
+let prazoMs = null;     // null = prazo não definido (fechado para o público)
+
+document.getElementById('hoje').textContent =
+  new Date().toLocaleDateString('pt-BR', { weekday:'short', day:'2-digit', month:'short', year:'numeric' });
+
+/* ---------- UTILITÁRIOS ---------- */
+function formatarData(iso) {
+  if (!iso) return "--/--";
+  const p = iso.split("-");
+  return `${p[2]}/${p[1]}`;
+}
+function obterProximaQuintaISO(dataStr) {
+  if (!dataStr) return "";
+  const [ano, mes, dia] = dataStr.split('-').map(Number);
+  const data = new Date(ano, mes - 1, dia);
+  let diff = (4 - data.getDay() + 7) % 7;
+  if (diff === 0) diff = 7;
+  data.setDate(data.getDate() + diff);
+  return `${data.getFullYear()}-${String(data.getMonth()+1).padStart(2,'0')}-${String(data.getDate()).padStart(2,'0')}`;
+}
+function iniciais(n) { return n.slice(0, 2); }
+function cap(n) { return n.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' '); }
+function toLocalInput(ms) {
+  const d = new Date(ms), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function mostrarErro(msg) {
+  const el = document.getElementById('erro-banner');
+  el.textContent = msg; el.classList.toggle('hidden', !msg);
+}
+
+/* ---------- OBS GERAL (pessoal, só neste navegador) ---------- */
+const OBS_KEY = 'repasse_tickets_obs_geral';
+function salvarObsGeral() {
+  try { localStorage.setItem(OBS_KEY, document.getElementById('obs-geral').value); } catch(e) {}
+}
+function carregarObsGeral() {
+  try { document.getElementById('obs-geral').value = localStorage.getItem(OBS_KEY) || ''; } catch(e) {}
+}
+
+/* ---------- RENDER DOS CARDS ---------- */
+function renderizarPainel() {
+  const sel = document.getElementById('dev-select');
+  sel.innerHTML = `<option value="">Selecione um dev...</option>` +
+    programadores.map(d => `<option value="${d}">${cap(d)}</option>`).join('');
+  renderizarAnalistas();
+  atualizarTudo();
+}
+
+function renderizarAnalistas() {
+  const container = document.getElementById('analistas-grid');
+  container.innerHTML = "";
+  const devOpts = programadores.map(d => `<option value="${d}">${cap(d)}</option>`).join('');
+
+  analistas.forEach(nome => {
+    const id = nome.toLowerCase();
+    const card = document.createElement('div');
+    card.className = "rounded-xl border border-[#222c52] bg-[#111936] shadow-lg";
+    card.innerHTML = `
+      <div class="flex items-center justify-between px-5 py-4 cursor-pointer select-none" onclick="alternarCard('${id}')">
+        <div class="flex items-center gap-3">
+          <span class="w-10 h-10 rounded-full bg-gradient-to-br from-[#4748df] to-[#8b3dff] flex items-center justify-center text-sm font-bold">${iniciais(nome)}</span>
+          <h2 class="text-lg font-bold text-white">${cap(nome)}</h2>
+          <span id="count-${id}" class="text-xs px-2.5 py-0.5 rounded-full border border-[#2f3a6b] bg-[#0d1430] text-[#9aa6d6] font-semibold">0 tickets</span>
+        </div>
+        <span id="chev-${id}" class="text-[#8f9bc7] transition-transform">⌃</span>
+      </div>
+
+      <div id="body-${id}" class="px-5 pb-5 space-y-4">
+        <div>
+          <div class="th">
+            <span></span><span>Empresa</span><span>Link do Ticket</span><span>Abrir</span>
+            <span>Data Jira</span><span>Data Movidesk</span><span>Falar com Dev</span><span>Observações</span><span></span>
+          </div>
+          <div id="tickets-${id}" class="mt-2"></div>
+          <div id="vazio-${id}" class="text-xs text-[#5b6690] px-1 py-2">Nenhum ticket adicionado ainda.</div>
+        </div>
+
+        <!-- ADICIONAR -->
+        <div>
+          <div id="addbtn-${id}">
+            <button onclick="toggleForm('${id}')" class="text-xs font-semibold text-[#8f90ff] border border-[#3a3bb0] hover:bg-[#4748df]/20 px-3 py-2 rounded-lg transition">+ Adicionar Ticket</button>
+          </div>
+          <div id="fechado-${id}" class="hidden text-xs text-amber-300">🔒 Prazo encerrado: não é mais possível adicionar tickets.</div>
+          <div id="form-${id}" class="hidden mt-3 rounded-lg border border-[#2f3a8f] bg-[#4748df]/10 p-4 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><span class="text-[11px] text-[#8f9bc7] font-semibold">Empresa</span><input id="f-empresa-${id}" type="text" maxlength="120" placeholder="Empresa..." class="field mt-1"></div>
+              <div><span class="text-[11px] text-[#8f9bc7] font-semibold">Link do ticket</span><input id="f-link-${id}" type="url" maxlength="500" placeholder="https://..." class="field mt-1"></div>
+              <div><span class="text-[11px] text-[#8f9bc7] font-semibold">Data Jira</span><input id="f-jira-${id}" type="date" class="field mt-1"></div>
+              <div><span class="text-[11px] text-amber-400 font-semibold">Falar com Dev</span>
+                <select id="f-dev-${id}" class="field mt-1"><option value="">Selecionar dev...</option>${devOpts}</select></div>
+            </div>
+            <div><span class="text-[11px] text-[#8f9bc7] font-semibold">Observações</span><input id="f-obs-${id}" type="text" maxlength="500" placeholder="Observação..." class="field mt-1"></div>
+            <div class="flex items-center gap-3">
+              <button id="f-btn-${id}" onclick="enviarTicket('${id}')" class="bg-[#4748df] hover:bg-[#393acf] disabled:opacity-50 text-white font-semibold text-sm px-5 py-2 rounded-lg transition">Enviar ticket</button>
+              <button onclick="toggleForm('${id}')" class="text-xs text-[#8f9bc7] hover:text-white">Cancelar</button>
+              <span id="f-msg-${id}" class="text-xs"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-[#222c52] flex flex-col lg:flex-row gap-3 lg:items-stretch">
+          <div class="flex flex-col gap-1.5 lg:w-60 shrink-0">
+            <button onclick="gerarEcopiar('${nome}', '${id}')" class="bg-[#4748df] hover:bg-[#393acf] text-white font-semibold text-sm px-4 py-2.5 rounded-lg transition">Copiar mensagem da ${cap(nome)}</button>
+            <span id="feedback-${id}" class="text-xs text-emerald-400 font-medium hidden text-center">Copiado com sucesso!</span>
+          </div>
+          <div id="preview-${id}" class="flex-1 min-h-[3.5rem] whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-[#b9c1e3] bg-[#4748df]/10 border border-[#2f3a8f] rounded-lg p-3"></div>
+        </div>
+      </div>`;
+    container.appendChild(card);
+  });
+}
+
+function alternarCard(id) {
+  const body = document.getElementById(`body-${id}`);
+  body.classList.toggle('hidden');
+  document.getElementById(`chev-${id}`).style.transform = body.classList.contains('hidden') ? 'rotate(180deg)' : '';
+}
+
+function toggleForm(id) {
+  document.getElementById(`form-${id}`).classList.toggle('hidden');
+}
+
+/* ---------- LINHA DE TICKET ---------- */
+function criarHtmlTicketItem() {
+  const opts = programadores.map(d => `<option value="${d}">${cap(d)}</option>`).join('');
+  return `
+  <div class="tr ticket-row">
+    <div class="full"><input type="hidden" class="input-combinada"><input type="checkbox" onchange="editou(this)" class="input-aligned w-4 h-4 rounded cursor-pointer accent-emerald-500" title="Marcar como analisado/alinhado"></div>
+
+    <div><span class="lbl">Empresa</span>
+      <input type="text" placeholder="Empresa..." class="field input-empresa" oninput="editou(this)"></div>
+
+    <div class="lnk"><span class="lbl">Link do Ticket</span>
+      <input type="url" placeholder="https://..." class="field input-link" oninput="editou(this)"></div>
+
+    <div><span class="lbl">Abrir</span>
+      <button type="button" onclick="abrirLinkIndividual(this)" title="Abrir ticket" class="w-9 h-9 rounded-lg border border-[#3a3bb0] text-[#8f90ff] hover:bg-[#4748df] hover:text-white transition flex items-center justify-center">↗</button></div>
+
+    <div><span class="lbl">Data Jira</span>
+      <input type="date" class="field input-jira" onchange="tratarMudancaDataJira(this)"></div>
+
+    <div><span class="lbl">Data Movidesk</span>
+      <input type="date" class="field input-movidesk" onchange="editou(this)"></div>
+
+    <div><span class="lbl text-amber-400">Falar com Dev</span>
+      <select class="field input-dev" onchange="editou(this)">
+        <option value="">Selecionar dev...</option>${opts}
+      </select></div>
+
+    <div><span class="lbl">Observações</span>
+      <input type="text" placeholder="Observação..." class="field input-obs" oninput="editou(this)"></div>
+
+    <button type="button" onclick="removerTicket(this)" title="Remover" class="btn-remover text-slate-500 hover:text-red-400 text-lg leading-none justify-self-end">✕</button>
+  </div>`;
+}
+
+function lerRow(row) {
+  return {
+    aligned: row.querySelector('.input-aligned').checked,
+    empresa: row.querySelector('.input-empresa').value,
+    link: row.querySelector('.input-link').value,
+    jira: row.querySelector('.input-jira').value,
+    movidesk: row.querySelector('.input-movidesk').value,
+    combinada: row.querySelector('.input-combinada').value,
+    dev: row.querySelector('.input-dev').value,
+    obs: row.querySelector('.input-obs').value
+  };
+}
+function preencherRow(row, d) {
+  row.querySelector('.input-aligned').checked = !!d.aligned;
+  row.querySelector('.input-empresa').value = d.empresa || '';
+  row.querySelector('.input-link').value = d.link || '';
+  row.querySelector('.input-jira').value = d.jira || '';
+  row.querySelector('.input-movidesk').value = d.movidesk || '';
+  row.querySelector('.input-combinada').value = d.combinada || '';
+  row.querySelector('.input-dev').value = d.dev || '';
+  row.querySelector('.input-obs').value = d.obs || '';
+  atualizarEstiloRow(row);
+}
+function aplicarModoRow(row) {
+  row.querySelectorAll('input:not([type=hidden]), select').forEach(el => el.disabled = !isAdmin);
+  row.querySelector('.btn-remover').classList.toggle('hidden', !isAdmin);
+}
+
+/* ---------- EDIÇÃO (somente admin) ---------- */
+function setStatus(txt, cls) {
+  const el = document.getElementById('status-save');
+  el.textContent = txt; el.className = `ml-auto ${cls || 'text-[#5b6690]'}`;
+}
+
+function editou(el) {
+  const row = el.closest('.ticket-row');
+  if (!row) return;
+  atualizarEstiloRow(row);
+  atualizarTudo();
+  agendarSalvar(row);
+}
+function atualizarEstiloEPreviews(el) { editou(el); }
+
+function tratarMudancaDataJira(inputJira) {
+  const row = inputJira.closest('.ticket-row');
+  if (inputJira.value) row.querySelector('.input-movidesk').value = obterProximaQuintaISO(inputJira.value);
+  editou(inputJira);
+}
+
+function atualizarEstiloRow(row) {
+  const ok = row.querySelector('.input-aligned').checked;
+  const dev = row.querySelector('.input-dev').value;
+  row.classList.remove('row-ok', 'row-dev');
+  if (ok) row.classList.add('row-ok');
+  else if (dev) row.classList.add('row-dev');
+}
+
+function agendarSalvar(row) {
+  if (!isAdmin || !db) return;
+  clearTimeout(row._t);
+  setStatus('Salvando…', 'text-amber-400');
+  row._t = setTimeout(async () => {
+    row._t = null;
+    try {
+      await FS.updateDoc(FS.doc(db, 'tickets', row.dataset.id), lerRow(row));
+      setStatus('✓ Salvo', 'text-emerald-400');
+    } catch (e) {
+      console.error(e);
+      setStatus('Erro ao salvar', 'text-red-400');
+      mostrarErro('Não foi possível salvar: ' + (e.code || e.message));
+    }
+  }, 500);
+}
+
+async function removerTicket(btn) {
+  if (!isAdmin) return;
+  const row = btn.closest('.ticket-row');
+  if (!confirm('Remover este ticket?')) return;
+  try { await FS.deleteDoc(FS.doc(db, 'tickets', row.dataset.id)); }
+  catch (e) { mostrarErro('Não foi possível remover: ' + (e.code || e.message)); }
+}
+
+async function limparTudo() {
+  if (!isAdmin) return;
+  if (!confirm('Tem certeza que deseja apagar TODOS os tickets de TODOS os analistas? Isso não pode ser desfeito.')) return;
+  try {
+    const snap = await FS.getDocs(FS.collection(db, 'tickets'));
+    let batch = FS.writeBatch(db), n = 0;
+    for (const d of snap.docs) {
+      batch.delete(d.ref);
+      if (++n % 400 === 0) { await batch.commit(); batch = FS.writeBatch(db); }
+    }
+    await batch.commit();
+  } catch (e) { mostrarErro('Não foi possível limpar: ' + (e.code || e.message)); }
+}
+
+function abrirLinkIndividual(botao) {
+  let v = botao.closest('.ticket-row').querySelector('.input-link').value.trim();
+  if (!v) { alert('O campo de link está vazio!'); return; }
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  window.open(v, '_blank', 'noopener');
+}
+
+/* ---------- ADICIONAR TICKET (qualquer pessoa, até o prazo) ---------- */
+function podeAdicionar() {
+  if (!configurado) return false;
+  return isAdmin || (prazoMs !== null && Date.now() < prazoMs);
+}
+
+async function enviarTicket(id) {
+  const nome = analistas.find(a => a.toLowerCase() === id);
+  const g = s => document.getElementById(`f-${s}-${id}`);
+  const msg = (t, ok) => { const m = document.getElementById(`f-msg-${id}`); m.textContent = t; m.className = `text-xs ${ok ? 'text-emerald-400' : 'text-red-400'}`; };
+
+  if (!podeAdicionar()) { msg('Prazo encerrado.', false); atualizarPrazoUI(); return; }
+
+  const empresa = g('empresa').value.trim();
+  let link = g('link').value.trim();
+  if (!empresa && !link) { msg('Preencha ao menos a empresa ou o link.', false); return; }
+  if (link && !/^https?:\/\//i.test(link)) link = 'https://' + link;
+  const jira = g('jira').value;
+
+  const btn = g('btn'); btn.disabled = true; msg('Enviando…', true);
+  try {
+    await FS.addDoc(FS.collection(db, 'tickets'), {
+      analista: nome,
+      empresa, link,
+      jira,
+      movidesk: jira ? obterProximaQuintaISO(jira) : '',
+      combinada: '',
+      dev: g('dev').value,
+      obs: g('obs').value.trim(),
+      aligned: false,
+      criadoEm: FS.serverTimestamp()
+    });
+    ['empresa', 'link', 'jira', 'dev', 'obs'].forEach(s => g(s).value = '');
+    msg('✓ Ticket adicionado!', true);
+    setTimeout(() => msg('', true), 3000);
+  } catch (e) {
+    console.error(e);
+    msg(e.code === 'permission-denied' ? 'O prazo para adicionar tickets já encerrou.' : 'Erro ao enviar: ' + (e.code || e.message), false);
+  } finally { btn.disabled = false; }
+}
+
+/* ---------- MENSAGENS ---------- */
+function montarTextoAnalista(nome) {
+  const container = document.getElementById(`tickets-${nome.toLowerCase()}`);
+  if (!container) return "";
+  const IND = "\u2003\u2003";
+  const linhas = [`*Repasse - ${nome}*`, ""];
+  container.querySelectorAll('.ticket-row').forEach((box, i) => {
+    const empresa = box.querySelector('.input-empresa').value.trim();
+    const link = box.querySelector('.input-link').value.trim();
+    const jira = formatarData(box.querySelector('.input-jira').value);
+    const mov = formatarData(box.querySelector('.input-movidesk').value);
+    const obs = box.querySelector('.input-obs').value.trim();
+    const dev = box.querySelector('.input-dev').value;
+
+    linhas.push(`*${i + 1}.* ${empresa ? `Empresa: ${empresa}` : 'Empresa: -'}`);
+    linhas.push(`${IND}Ticket: ${link || '[Sem link]'}`);
+    linhas.push(`${IND}📅 Jira: ${jira} | Movidesk: ${mov}`);
+
+    let obsFinal = obs;
+    if (dev) obsFinal = obs ? `[Falar com ${cap(dev)}] - ${obs}` : `[Falar com ${cap(dev)}]`;
+    if (obsFinal) linhas.push(`${IND}📝 Obs: ${obsFinal}`);
+    linhas.push("");
+  });
+  return linhas.join("\n").trim();
+}
+
+function montarTextoDev(dev) {
+  const itens = [];
+  analistas.forEach(a => {
+    const container = document.getElementById(`tickets-${a.toLowerCase()}`);
+    if (!container) return;
+    container.querySelectorAll('.ticket-row').forEach(row => {
+      if (row.querySelector('.input-dev').value === dev) {
+        itens.push({
+          analista: a,
+          empresa: row.querySelector('.input-empresa').value.trim(),
+          link: row.querySelector('.input-link').value.trim() || '[Sem link]',
+          obs: row.querySelector('.input-obs').value.trim()
+        });
+      }
+    });
+  });
+  return itens;
+}
+
+function atualizarPainelDev() {
+  const dev = document.getElementById('dev-select').value;
+  const ta = document.getElementById('dev-preview');
+  if (!dev) { ta.value = ""; return; }
+  const itens = montarTextoDev(dev);
+  if (!itens.length) { ta.value = ""; ta.placeholder = "Nenhum ticket pendente de data para este programador..."; return; }
+
+  const IND = "\u2003\u2003";
+  let t = `Olá, ${cap(dev)}, tudo bem? Consegue me passar a previsão de data para os tickets abaixo, por favor?\n`;
+  itens.forEach((it, i) => {
+    t += `\n${i + 1}. ${it.empresa ? `*${it.empresa}* - ` : ''}${it.link}`;
+    if (it.obs) t += `\n${IND}📝 ${it.obs}`;
+  });
+  ta.value = t.trim();
+}
+
+function atualizarContagensDev() {
+  const sel = document.getElementById('dev-select');
+  [...sel.options].forEach(o => {
+    if (!o.value) return;
+    const n = montarTextoDev(o.value).length;
+    o.textContent = `${cap(o.value)}${n ? ` (${n})` : ''}`;
+  });
+}
+
+function atualizarTudo() {
+  let total = 0, comDev = 0;
+  analistas.forEach(nome => {
+    const id = nome.toLowerCase();
+    const container = document.getElementById(`tickets-${id}`);
+    if (!container) return;
+    const rows = container.querySelectorAll('.ticket-row');
+    rows.forEach(r => { if (r.querySelector('.input-dev').value) comDev++; });
+    total += rows.length;
+    document.getElementById(`count-${id}`).textContent = `${rows.length} ticket${rows.length !== 1 ? 's' : ''}`;
+    document.getElementById(`vazio-${id}`).classList.toggle('hidden', rows.length > 0);
+    document.getElementById(`preview-${id}`).textContent = montarTextoAnalista(nome);
+  });
+  document.getElementById('total-geral').textContent = total;
+  document.getElementById('total-dev').textContent = comDev;
+  atualizarContagensDev();
+  atualizarPainelDev();
+}
+
+/* ---------- COPIAR ---------- */
+function mostrarFeedback(el) {
+  el.classList.remove('hidden');
+  setTimeout(() => el.classList.add('hidden'), 2500);
+}
+function gerarEcopiar(nome, id) {
+  navigator.clipboard.writeText(montarTextoAnalista(nome)).then(() => mostrarFeedback(document.getElementById(`feedback-${id}`)));
+}
+function copiarMensagemDev() {
+  const texto = document.getElementById('dev-preview').value.trim();
+  if (!texto) { alert('Selecione um dev que tenha tickets atribuídos!'); return; }
+  navigator.clipboard.writeText(texto).then(() => mostrarFeedback(document.getElementById('dev-feedback')));
+}
+
+/* ---------- PRAZO (interface) ---------- */
+function fmtRestante(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  const p = n => String(n).padStart(2, '0');
+  return `${d ? d + 'd ' : ''}${p(h)}:${p(m)}:${p(sec)}`;
+}
+
+function atualizarPrazoUI() {
+  const b = document.getElementById('prazo-banner');
+  const base = "mb-5 rounded-xl border px-4 py-3 text-sm ";
+  let aberto = false;
+
+  if (!configurado) {
+    b.className = base + "border-red-500/40 bg-red-500/10 text-red-300";
+    b.innerHTML = "⚙️ Firebase ainda não configurado. Preencha <b>firebaseConfig</b> no início do script (veja o LEIAME).";
+  } else if (prazoMs === null) {
+    b.className = base + "border-amber-500/40 bg-amber-500/10 text-amber-300";
+    b.textContent = isAdmin ? "⏰ Nenhum prazo definido: o público ainda não pode adicionar tickets. Defina o prazo no painel ao lado."
+                            : "🔒 Adição de tickets ainda não foi aberta.";
+  } else if (Date.now() < prazoMs) {
+    aberto = true;
+    const quando = new Date(prazoMs).toLocaleString('pt-BR', { weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+    b.className = base + "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+    b.innerHTML = `🟢 Adição de tickets aberta até <b>${quando}</b> · faltam <b class="tabular-nums">${fmtRestante(prazoMs - Date.now())}</b>`;
+  } else {
+    const quando = new Date(prazoMs).toLocaleString('pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+    b.className = base + "border-red-500/40 bg-red-500/10 text-red-300";
+    b.textContent = `🔒 Prazo encerrado em ${quando}. Não é mais possível adicionar tickets.${isAdmin ? ' (Você, como admin, ainda pode.)' : ''}`;
+  }
+
+  const pode = podeAdicionar();
+  analistas.forEach(a => {
+    const id = a.toLowerCase();
+    document.getElementById(`addbtn-${id}`).classList.toggle('hidden', !pode);
+    document.getElementById(`fechado-${id}`).classList.toggle('hidden', pode);
+    if (!pode) document.getElementById(`form-${id}`).classList.add('hidden');
+  });
+}
+
+async function salvarPrazo() {
+  const v = document.getElementById('prazo-input').value;
+  if (!v) { alert('Escolha a data e a hora.'); return; }
+  try {
+    await FS.setDoc(FS.doc(db, 'config', 'prazo'), { fechaEm: FS.Timestamp.fromDate(new Date(v)) });
+    mostrarErro('');
+  } catch (e) { mostrarErro('Não foi possível salvar o prazo: ' + (e.code || e.message)); }
+}
+async function encerrarAgora() {
+  if (!confirm('Encerrar agora a adição de tickets?')) return;
+  try { await FS.setDoc(FS.doc(db, 'config', 'prazo'), { fechaEm: FS.Timestamp.fromDate(new Date()) }); }
+  catch (e) { mostrarErro('Não foi possível encerrar: ' + (e.code || e.message)); }
+}
+
+/* ---------- LOGIN ADMIN ---------- */
+function abrirLogin() {
+  if (!configurado) { alert('Configure o Firebase primeiro (veja o LEIAME).'); return; }
+  document.getElementById('login-erro').classList.add('hidden');
+  document.getElementById('login-modal').classList.remove('hidden');
+  document.getElementById('login-email').focus();
+}
+function fecharLogin() { document.getElementById('login-modal').classList.add('hidden'); }
+async function entrar() {
+  const erro = document.getElementById('login-erro');
+  try {
+    await AU.signInWithEmailAndPassword(auth,
+      document.getElementById('login-email').value.trim(),
+      document.getElementById('login-senha').value);
+    document.getElementById('login-senha').value = '';
+    fecharLogin();
+  } catch (e) {
+    erro.textContent = 'E-mail ou senha inválidos.';
+    erro.classList.remove('hidden');
+  }
+}
+async function sair() { await AU.signOut(auth); }
+
+function aplicarModo() {
+  document.querySelectorAll('.admin-only').forEach(e => {
+    e.classList.toggle('hidden', !isAdmin);
+    if (isAdmin && e.tagName === 'BUTTON') e.classList.add('flex');
+  });
+  document.getElementById('btn-login').classList.toggle('hidden', isAdmin);
+  document.getElementById('btn-sair').classList.toggle('hidden', !isAdmin);
+  document.querySelectorAll('.ticket-row').forEach(aplicarModoRow);
+  atualizarPrazoUI();
+}
+
+/* ---------- FIREBASE ---------- */
+async function iniciarFirebase() {
+  if (!configurado) { atualizarPrazoUI(); return; }
+  const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
+  let appM;
+  try {
+    [appM, FS, AU] = await Promise.all([
+      import(`${base}/firebase-app.js`),
+      import(`${base}/firebase-firestore.js`),
+      import(`${base}/firebase-auth.js`)
+    ]);
+  } catch (e) {
+    mostrarErro('Não foi possível carregar o Firebase (verifique a conexão).');
+    return;
+  }
+  const app = appM.initializeApp(firebaseConfig);
+  db = FS.getFirestore(app);
+  auth = AU.getAuth(app);
+
+  AU.onAuthStateChanged(auth, user => {
+    if (user && user.uid !== ADMIN_UID) { AU.signOut(auth); return; }
+    isAdmin = !!user;
+    aplicarModo();
+  });
+
+  // Prazo
+  FS.onSnapshot(FS.doc(db, 'config', 'prazo'), snap => {
+    prazoMs = snap.exists() && snap.data().fechaEm ? snap.data().fechaEm.toMillis() : null;
+    const inp = document.getElementById('prazo-input');
+    if (prazoMs !== null && document.activeElement !== inp) inp.value = toLocalInput(prazoMs);
+    atualizarPrazoUI();
+  }, err => mostrarErro('Erro ao ler o prazo: ' + (err.code || err.message)));
+  setInterval(atualizarPrazoUI, 1000);
+
+  // Tickets (tempo real)
+  const q = FS.query(FS.collection(db, 'tickets'), FS.orderBy('criadoEm'));
+  FS.onSnapshot(q, snap => {
+    mostrarErro('');
+    const tocados = new Set();
+    snap.docChanges().forEach(ch => {
+      const d = ch.doc.data({ serverTimestamps: 'estimate' });
+      const id = (d.analista || '').toLowerCase();
+      const container = document.getElementById(`tickets-${id}`);
+      let row = document.querySelector(`.ticket-row[data-id="${ch.doc.id}"]`);
+
+      if (ch.type === 'removed') { if (row) row.remove(); return; }
+      if (!container) return;
+
+      if (!row) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = criarHtmlTicketItem();
+        row = tmp.firstElementChild;
+        row.dataset.id = ch.doc.id;
+        container.appendChild(row);
+        aplicarModoRow(row);
+        preencherRow(row, d);
+      } else if (!row.contains(document.activeElement) && !row._t) {
+        preencherRow(row, d);
+      }
+      row.dataset.ts = d.criadoEm && d.criadoEm.toMillis ? d.criadoEm.toMillis() : Date.now();
+      tocados.add(container);
+    });
+    tocados.forEach(c => {
+      const rows = [...c.children];
+      const ord = [...rows].sort((a, b) => a.dataset.ts - b.dataset.ts);
+      if (ord.some((r, i) => r !== rows[i])) ord.forEach(r => c.appendChild(r));
+    });
+    atualizarTudo();
+  }, err => {
+    console.error(err);
+    mostrarErro('Não foi possível carregar os tickets: ' + (err.code || err.message) + '. Confira se as regras do Firestore foram publicadas.');
+  });
+}
+
+/* ---------- MODO REUNIÃO (admin) ---------- */
+let rmLista = [], rmIdx = 0, rmAviso = false, rmAnterior = '';
+
+function abrirReuniao() {
+  if (!isAdmin) return;
+  rmLista = [];
+  analistas.forEach(a => {
+    const c = document.getElementById(`tickets-${a.toLowerCase()}`);
+    if (!c) return;
+    c.querySelectorAll('.ticket-row').forEach(row => {
+      if (row.querySelector('.input-link').value.trim() || row.querySelector('.input-empresa').value.trim()) rmLista.push({ analista: a, row });
+    });
+  });
+  if (!rmLista.length) { alert('Nenhum ticket preenchido para revisar.'); return; }
+  document.getElementById('rm-dev').innerHTML = `<option value="">Nenhum</option>` + programadores.map(d => `<option value="${d}">${cap(d)}</option>`).join('');
+  rmIdx = 0; rmAviso = true; rmAnterior = '';
+  document.getElementById('reuniao').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  rmRender();
+}
+function fecharReuniao() {
+  document.getElementById('reuniao').classList.add('hidden');
+  document.body.style.overflow = '';
+}
+function rmRow() { return rmLista[rmIdx].row; }
+function rmRender() {
+  const { analista, row } = rmLista[rmIdx];
+  const link = row.querySelector('.input-link').value.trim();
+  document.getElementById('rm-avatar').textContent = iniciais(analista);
+  document.getElementById('rm-analista').textContent = cap(analista);
+  const doAnalista = rmLista.filter(x => x.analista === analista).length;
+  const posAnalista = rmLista.slice(0, rmIdx + 1).filter(x => x.analista === analista).length;
+  document.getElementById('rm-pos').textContent = `Ticket ${posAnalista} de ${doAnalista} da ${cap(analista)} · geral ${rmIdx + 1}/${rmLista.length}`;
+  const prox = rmLista[rmIdx + 1];
+  const nx = document.getElementById('rm-next');
+  nx.textContent = !prox ? 'Fim' : (prox.analista !== analista ? `Próximo analista: ${cap(prox.analista)} →` : 'Próximo →');
+  document.getElementById('rm-aviso').classList.toggle('hidden', !rmAviso);
+  document.getElementById('rm-card').classList.toggle('hidden', rmAviso);
+  if (rmAviso) {
+    document.getElementById('rm-aviso-avatar').textContent = iniciais(analista);
+    document.getElementById('rm-aviso-nome').textContent = cap(analista);
+    document.getElementById('rm-aviso-info').textContent = `${doAnalista} ticket${doAnalista !== 1 ? 's' : ''} para revisar`;
+    document.getElementById('rm-aviso-ant').textContent = rmAnterior ? `Terminamos os tickets da ${cap(rmAnterior)}.` : 'Primeiro analista da reunião.';
+    document.getElementById('rm-aviso').scrollIntoView({ block: 'nearest' });
+  }
+  document.getElementById('rm-bar').style.width = `${((rmIdx + 1) / rmLista.length) * 100}%`;
+  document.getElementById('rm-empresa').value = row.querySelector('.input-empresa').value;
+  document.getElementById('rm-link').textContent = link || '[Sem link]';
+  document.getElementById('rm-jira').value = row.querySelector('.input-jira').value;
+  document.getElementById('rm-mov').value = row.querySelector('.input-movidesk').value;
+  document.getElementById('rm-comb').value = row.querySelector('.input-combinada').value;
+  document.getElementById('rm-dev').value = row.querySelector('.input-dev').value;
+  document.getElementById('rm-ok').checked = row.querySelector('.input-aligned').checked;
+  document.getElementById('rm-obs').value = row.querySelector('.input-obs').value;
+}
+function rmContinuar() { rmAviso = false; rmRender(); }
+function rmNav(d) {
+  if (rmAviso) { if (d > 0) rmContinuar(); return; }
+  const n = rmIdx + d;
+  if (n < 0 || n >= rmLista.length) return;
+  rmAnterior = rmLista[rmIdx].analista;
+  rmAviso = d > 0 && rmLista[n].analista !== rmAnterior;
+  rmIdx = n; rmRender();
+  document.getElementById('reuniao').scrollTo(0, 0);
+}
+function rmSet(cls, v) { const el = rmRow().querySelector(cls); el.value = v; editou(el); }
+function rmJira(v) {
+  const j = rmRow().querySelector('.input-jira');
+  j.value = v; tratarMudancaDataJira(j);
+  document.getElementById('rm-mov').value = rmRow().querySelector('.input-movidesk').value;
+}
+function rmDev(v) { const el = rmRow().querySelector('.input-dev'); el.value = v; editou(el); }
+function rmOk(c) { const el = rmRow().querySelector('.input-aligned'); el.checked = c; editou(el); }
+function rmAbrir() { abrirLinkIndividual(rmRow().querySelector('button[onclick^="abrirLinkIndividual"]')); }
+
+document.addEventListener('keydown', e => {
+  if (document.getElementById('reuniao').classList.contains('hidden')) return;
+  if (e.key === 'Escape') { fecharReuniao(); return; }
+  if (e.key === 'Enter' && rmAviso) { rmContinuar(); return; }
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') rmNav(1);
+  if (e.key === 'ArrowLeft') rmNav(-1);
+});
+
+window.onload = () => { renderizarPainel(); carregarObsGeral(); atualizarPrazoUI(); iniciarFirebase(); };
+</script>
+</body>
+</html>
